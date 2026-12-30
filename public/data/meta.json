@@ -1,0 +1,23 @@
+{
+  "updated_at": "2026-12-30T21:41:12Z",
+  "source": "all-india-graph+osm",
+  "bounds": [
+    [
+      77.42,
+      12.74
+    ],
+    [
+      77.84,
+      13.25
+    ]
+  ],
+  "counts": {
+    "chokes": 42,
+    "kia_buses": 20,
+    "metro": 42,
+    "metro_pulse": 83,
+    "pois": 4495,
+    "towers": 1400,
+    "wards": 198
+  }
+}

@@ -1,0 +1,39 @@
+name: Weekly OSM Data Refresh
+
+on:
+  schedule:
+    # Every Sunday at 21:30 UTC (Monday 03:00 IST)
+    - cron: "30 21 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-pois:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Refresh Bengaluru POIs from OpenStreetMap Overpass
+        run: python3 scripts/refresh_osm_pois.py
+
+      - name: Commit updated snapshot if changed
+        run: |
+          if git diff --quiet -- public/data/pois.geojson public/data/meta.json; then
+            echo "No POI changes detected."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/pois.geojson public/data/meta.json
+          COUNT=$(python3 -c "import json; print(json.load(open('public/data/meta.json'))['counts']['pois'])")
+          git commit -m "data: weekly OSM refresh (${COUNT} BLR POIs)"
+          git push

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>3AM·BLR — Bengaluru After Hours</title>
-  <meta name="description" content="Real 3D Bengaluru nightlife & 3 AM survival atlas: live flights overhead, 4,630 late-night spots, 20 24/7 KIA bus routes, 1,400 3D skyscrapers, streetlights, 3 AM noise, moon phase & Bortle dark-sky." />
+  <meta name="description" content="Real 3D Bengaluru nightlife & 3 AM survival atlas: live flights overhead, 4,489+ late-night spots, 20 24/7 KIA bus routes, 1,400 3D skyscrapers, streetlights, 3 AM noise, moon phase & Bortle dark-sky." />
   <meta name="theme-color" content="#03040a" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -550,7 +550,8 @@
 
   <!-- Expandable Layers Popover -->
   <div class="filter-pop glass" id="filterPop">
-    <div class="fp-h"><span>Nightlife Layers (4,630 spots)</span><button id="allOnBtn" type="button" style="border:none;background:none;color:var(--gold);font-size:9.5px;font-weight:700;cursor:pointer">ALL ON</button></div>
+    <div class="fp-h"><span id="layersTitle">Nightlife Layers</span><button id="allOnBtn" type="button" style="border:none;background:none;color:var(--gold);font-size:9.5px;font-weight:700;cursor:pointer">ALL ON</button></div>
+    <div class="mono" id="dataFresh" style="font-size:9.5px;color:var(--dim);margin-top:-5px">Bengaluru only · loading freshness…</div>
     <div class="fp-grid" id="catGrid"></div>
     <div class="fp-toggles">
       <button id="kiaBtn" class="ftog on" type="button">24/7 KIA Buses</button>
@@ -600,7 +601,7 @@
           <div class="h-copy">
             <div class="persona mono" id="persona">MIDNIGHT RADAR</div>
             <div class="verdict disp" id="verdict">Tap Bengaluru</div>
-            <div class="loc-line mono" id="locMeta">4,630 spots · 20 KIA buses</div>
+            <div class="loc-line mono" id="locMeta">Bengaluru · 20 KIA buses</div>
           </div>
         </div>
         <button class="d-close" id="dClose" type="button" title="Hide card">×</button>
@@ -825,7 +826,7 @@
         return;
       }
       try {
-        const r = await fetch('https://opensky-network.org/api/states/all?lamin=12.6&lomin=77.2&lamax=13.4&lomax=78.0');
+        const r = await fetch(`https://opensky-network.org/api/states/all?lamin=${BLR_LAT_MIN}&lomin=${BLR_LON_MIN}&lamax=${BLR_LAT_MAX}&lomax=${BLR_LON_MAX}`);
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const states = (await r.json()).states || [];
         livePlanesCount = states.length;
@@ -885,11 +886,31 @@
       return { type:'Feature', geometry:{ type:'Polygon', coordinates:[pts] }, properties:{} };
     }
 
+    // Greater Bengaluru bounds: covers all 198 BBMP wards, Electronic City & KIA Airport
+    const BLR_LON_MIN = 77.42, BLR_LAT_MIN = 12.74, BLR_LON_MAX = 77.84, BLR_LAT_MAX = 13.25;
+    const BLR_BOUNDS = [[BLR_LON_MIN, BLR_LAT_MIN], [BLR_LON_MAX, BLR_LAT_MAX]];
+    const inBLR = (lat, lon) => lon >= BLR_LON_MIN && lon <= BLR_LON_MAX && lat >= BLR_LAT_MIN && lat <= BLR_LAT_MAX;
+
+    // Live decoupled data bucket (falls back to bundled /data/ automatically)
+    const GCS_DATA_BASE = 'https://storage.googleapis.com/aig-3am-blr-data/data';
+    async function loadDataJson(file) {
+      try {
+        const r = await fetch(`${GCS_DATA_BASE}/${file}`, { cache: 'default' });
+        if (r.ok) return await r.json();
+      } catch {}
+      const r2 = await fetch(`/data/${file}`);
+      if (!r2.ok) throw new Error(`Failed to load ${file}`);
+      return await r2.json();
+    }
+
     const map = new maplibregl.Map({
       container: 'map',
       style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
       center: [77.614, 12.958],
       zoom: 12.8,
+      minZoom: 10.6,
+      maxZoom: 18,
+      maxBounds: BLR_BOUNDS,
       pitch: 56,
       bearing: -22,
       antialias: true,
@@ -1183,13 +1204,44 @@
     }
 
     map.on('load', async () => {
-      const [pR,wR,mR,tR,cR,mpR,kR] = await Promise.all([
-        fetch('/data/pois.geojson'), fetch('/data/wards.geojson'), fetch('/data/metro.geojson'),
-        fetch('/data/towers.geojson'), fetch('/data/chokes.geojson'), fetch('/data/metro_pulse.geojson'),
-        fetch('/data/kia_buses.geojson'),
+      const [pR,wR,mR,tR,cR,mpR,kR,metaR] = await Promise.all([
+        loadDataJson('pois.geojson'), loadDataJson('wards.geojson'), loadDataJson('metro.geojson'),
+        loadDataJson('towers.geojson'), loadDataJson('chokes.geojson'), loadDataJson('metro_pulse.geojson'),
+        loadDataJson('kia_buses.geojson'), loadDataJson('meta.json').catch(() => null),
       ]);
-      poisGeo=await pR.json(); wardsGeo=await wR.json(); metroGeo=await mR.json();
-      towersGeo=await tR.json(); chokesGeo=await cR.json(); pulseGeo=await mpR.json(); kiaGeo=await kR.json();
+      poisGeo = pR; wardsGeo = wR; metroGeo = mR;
+      towersGeo = tR; chokesGeo = cR; pulseGeo = mpR; kiaGeo = kR;
+
+      // Update dynamic count & data freshness badge
+      const poiCount = poisGeo.features.length;
+      const lt = document.getElementById('layersTitle');
+      if (lt) lt.textContent = `Nightlife Layers (${poiCount.toLocaleString()} spots)`;
+      const df = document.getElementById('dataFresh');
+      if (df) {
+        if (metaR && metaR.updated_at) {
+          const d = new Date(metaR.updated_at);
+          const ds = Number.isNaN(d.getTime()) ? metaR.updated_at.slice(0, 10) : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+          df.textContent = `Bengaluru only · Data updated ${ds}`;
+        } else {
+          df.textContent = `Bengaluru only · ${poiCount.toLocaleString()} live-mapped spots`;
+        }
+      }
+
+      // Subtle dark spotlight mask outside Greater Bengaluru so the city glows like an island
+      const outerMask = {
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]],
+            [[BLR_LON_MIN, BLR_LAT_MIN], [BLR_LON_MIN, BLR_LAT_MAX], [BLR_LON_MAX, BLR_LAT_MAX], [BLR_LON_MAX, BLR_LAT_MIN], [BLR_LON_MIN, BLR_LAT_MIN]],
+          ],
+        },
+        properties: {},
+      };
+      map.addSource('blr-mask', { type: 'geojson', data: outerMask });
+      map.addLayer({ id: 'blr-mask-fill', type: 'fill', source: 'blr-mask', paint: { 'fill-color': '#020308', 'fill-opacity': 0.72 } });
+      map.addLayer({ id: 'blr-mask-edge', type: 'line', source: 'blr-mask', paint: { 'line-color': 'rgba(236,72,153,0.28)', 'line-width': 1.2, 'line-dasharray': [4, 4] } });
 
       // Subtle translucent ward floor
       map.addSource('wards', { type:'geojson', data: wardsGeo });
@@ -1282,6 +1334,10 @@
           const m = CATS[p.c] || { full: p.c, color:'#94a3b8' };
           new maplibregl.Popup({ offset: 12 }).setLngLat(hits[0].geometry.coordinates)
             .setHTML(`<div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700"><span class="dot" style="background:${m.color}"></span>${esc(p.n)}</div><div style="font-size:11px;color:#94a3b8;margin-top:3px">${esc(m.full)}${p.h24?' · <span style="color:#6ee7b7;font-weight:600">24/7</span>':''}</div>${p.hrs?`<div class="mono" style="font-size:10px;color:#cbd5e1;margin-top:3px">${esc(p.hrs)}</div>`:''}`).addTo(map);
+        }
+        if (!inBLR(e.lngLat.lat, e.lngLat.lng)) {
+          toast('3AM·BLR covers Bengaluru only');
+          return;
         }
         inspect(e.lngLat.lat, e.lngLat.lng, '', false);
       });
