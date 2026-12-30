@@ -377,9 +377,22 @@
     .mobile-hoods { display: none; }
     .m-layers-btn { display: none; }
 
+    /* Desktop +20% visual scale (matches ~120% browser zoom) without scaling WebGL canvas */
+    @media (min-width: 761px) {
+      .topbar, .dossier, .bottom-dock, .filter-pop, .lens-pill, .tour-bar, .reopen-btn, .attr, .toast {
+        zoom: 1.2;
+      }
+      .bottom-dock { max-width: calc((100vw / 1.2) - 388px); }
+      .dossier { width: 352px; }
+    }
+
     @media (max-width: 1120px) {
       .search-wrap, .live-meta, .attr { display: none; }
       .bottom-dock { max-width: calc(100vw - 28px); }
+    }
+    @media (max-width: 1320px) and (min-width: 761px) {
+      .live-meta { display: none; }
+      .search-in { width: 152px; }
     }
     @media (max-width: 760px) {
       .topbar {
@@ -431,13 +444,20 @@
       .dossier {
         top: auto; left: 0; right: 0; bottom: 0;
         width: 100%; max-width: 100%;
-        height: 54dvh; max-height: calc(100dvh - 110px);
+        height: 48dvh; max-height: calc(100dvh - 110px);
         border-radius: 22px 22px 0 0; border-bottom: none;
         padding-bottom: env(safe-area-inset-bottom);
+        transform: translateY(0); opacity: 1; pointer-events: auto;
       }
-      .dossier.closed { transform: translateY(calc(100% - 98px - env(safe-area-inset-bottom))); opacity: 1; pointer-events: auto; }
+      .dossier.closed {
+        transform: translateY(calc(100% + 24px));
+        opacity: 0; pointer-events: none;
+      }
       .d-body { padding: 12px 14px; -webkit-overflow-scrolling: touch; }
-      .d-close { display: none; }
+      .d-close {
+        display: inline-flex !important; align-items: center; justify-content: center;
+        width: 32px; height: 32px; font-size: 18px;
+      }
       .handle {
         display: block; width: 44px; height: 5px; border-radius: 99px;
         background: rgba(255,255,255,0.32); margin: 10px auto 2px; cursor: pointer;
@@ -455,8 +475,16 @@
       }
       .d-foot { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
       .cta { min-height: 42px; font-size: 12.5px; }
-      .reopen-btn { display: none !important; }
-      .toast { bottom: calc(56dvh + 10px); }
+      .reopen-btn {
+        top: auto; right: auto; left: 50%; transform: translateX(-50%);
+        bottom: calc(14px + env(safe-area-inset-bottom));
+        padding: 10px 18px; font-size: 12.5px; min-height: 42px;
+        background: linear-gradient(125deg, rgba(245, 158, 11, 0.24), rgba(236, 72, 153, 0.24));
+        border-color: rgba(245, 158, 11, 0.55); color: #fef3c7;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+      }
+      .reopen-btn.show { display: inline-flex !important; }
+      .toast { bottom: calc(52dvh + 10px); }
     }
   </style>
 </head>
@@ -1083,6 +1111,7 @@
           .addTo(map);
       }));
 
+      document.getElementById('reopenBtn').textContent = `${locName} · ${score.toFixed(1)}/10`;
       lastState = { locName, score, verdict, persona, brewCnt, pubCnt, birCnt, iceCnt, inRad, c24, ward, nearWC, nearPol, moon, topRows: rows.slice(0, 3) };
     }
 
@@ -1261,8 +1290,16 @@
       const lp = qs.get('lens');
       if (lp && LENSES[lp]) { activeLens = lp; applyLens(); }
       const qLat = parseFloat(qs.get('lat')), qLon = parseFloat(qs.get('lon'));
-      if (!Number.isNaN(qLat) && !Number.isNaN(qLon)) inspect(qLat, qLon, '', true);
-      else inspect(12.9784, 77.6408, 'Indiranagar', false);
+      if (!Number.isNaN(qLat) && !Number.isNaN(qLon)) {
+        inspect(qLat, qLon, '', true);
+      } else {
+        inspect(12.9784, 77.6408, 'Indiranagar', false);
+        // On mobile, start with the card dismissed so the 3D skyline owns the screen!
+        if (window.innerWidth <= 760) {
+          document.getElementById('dossier').classList.add('closed');
+          document.getElementById('reopenBtn').classList.add('show');
+        }
+      }
     });
 
     // Wire UI
@@ -1304,11 +1341,9 @@
       document.getElementById('dossier').classList.add('closed'); document.getElementById('reopenBtn').classList.add('show');
     });
     document.getElementById('reopenBtn').addEventListener('click', openDossier);
-    document.getElementById('handle').addEventListener('click', () => document.getElementById('dossier').classList.toggle('closed'));
-    document.querySelector('.d-top')?.addEventListener('click', (e) => {
-      if (window.innerWidth <= 760 && !e.target.closest('button')) {
-        document.getElementById('dossier').classList.toggle('closed');
-      }
+    document.getElementById('handle').addEventListener('click', () => {
+      document.getElementById('dossier').classList.add('closed');
+      document.getElementById('reopenBtn').classList.add('show');
     });
     document.getElementById('locBtn').addEventListener('click', () => {
       stopTour();
