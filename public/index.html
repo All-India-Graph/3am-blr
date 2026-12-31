@@ -444,24 +444,37 @@
       .dossier {
         top: auto; left: 0; right: 0; bottom: 0;
         width: 100%; max-width: 100%;
-        height: 48dvh; max-height: calc(100dvh - 110px);
+        height: 48dvh; max-height: calc(100dvh - 108px);
         border-radius: 22px 22px 0 0; border-bottom: none;
         padding-bottom: env(safe-area-inset-bottom);
         transform: translateY(0); opacity: 1; pointer-events: auto;
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), height 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+        will-change: transform, height;
       }
+      .dossier.expanded { height: 78dvh; }
+      .dossier.dragging { transition: none !important; }
       .dossier.closed {
         transform: translateY(calc(100% + 24px));
         opacity: 0; pointer-events: none;
       }
-      .d-body { padding: 12px 14px; -webkit-overflow-scrolling: touch; }
+      .d-body { padding: 4px 14px 12px; -webkit-overflow-scrolling: touch; }
       .d-close {
         display: inline-flex !important; align-items: center; justify-content: center;
         width: 32px; height: 32px; font-size: 18px;
       }
       .handle {
-        display: block; width: 44px; height: 5px; border-radius: 99px;
-        background: rgba(255,255,255,0.32); margin: 10px auto 2px; cursor: pointer;
-        flex-shrink: 0;
+        display: flex; align-items: center; justify-content: center;
+        width: 100%; height: 28px; flex-shrink: 0;
+        cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .handle::before {
+        content: ''; width: 46px; height: 5px; border-radius: 99px;
+        background: rgba(255,255,255,0.34);
+        transition: background 0.15s ease, width 0.15s ease;
+      }
+      .handle:active::before, .dossier.dragging .handle::before {
+        width: 56px; background: rgba(253, 224, 71, 0.72);
       }
       .mobile-hoods {
         display: flex; gap: 5px; overflow-x: auto; padding: 2px 0 4px;
@@ -988,7 +1001,10 @@
     }
 
     function openDossier() {
-      document.getElementById('dossier').classList.remove('closed');
+      const d = document.getElementById('dossier');
+      d.style.transform = '';
+      d.style.height = '';
+      d.classList.remove('closed', 'dragging');
       document.getElementById('reopenBtn').classList.remove('show');
     }
 
@@ -1393,14 +1409,102 @@
     document.getElementById('chokeBtn').addEventListener('click', () => { showChokes = !showChokes; applyModes(); });
     document.getElementById('tourBtn').addEventListener('click', startTour);
     document.getElementById('tourX').addEventListener('click', stopTour);
-    document.getElementById('dClose').addEventListener('click', () => {
-      document.getElementById('dossier').classList.add('closed'); document.getElementById('reopenBtn').classList.add('show');
-    });
-    document.getElementById('reopenBtn').addEventListener('click', openDossier);
-    document.getElementById('handle').addEventListener('click', () => {
-      document.getElementById('dossier').classList.add('closed');
-      document.getElementById('reopenBtn').classList.add('show');
-    });
+    // Mobile bottom-sheet drag/swipe/tap handle (half <-> expanded <-> closed)
+    (() => {
+      const sheet = document.getElementById('dossier');
+      const handle = document.getElementById('handle');
+      const reopen = document.getElementById('reopenBtn');
+      const closeSheet = () => {
+        sheet.style.transform = '';
+        sheet.style.height = '';
+        sheet.classList.remove('expanded', 'dragging');
+        sheet.classList.add('closed');
+        reopen.classList.add('show');
+      };
+      let startY = 0, startH = 0, lastY = 0, lastT = 0, vy = 0, dragging = false, moved = false;
+      const isMobile = () => window.innerWidth <= 760;
+
+      const onStart = (y) => {
+        if (!isMobile()) return;
+        dragging = true; moved = false;
+        startY = lastY = y; lastT = performance.now(); vy = 0;
+        startH = sheet.getBoundingClientRect().height;
+        sheet.classList.add('dragging');
+      };
+      const onMove = (y, ev) => {
+        if (!dragging) return;
+        const dy = y - startY;
+        if (Math.abs(dy) > 6) moved = true;
+        if (ev && ev.cancelable) ev.preventDefault();
+        const now = performance.now();
+        const dt = Math.max(1, now - lastT);
+        vy = (y - lastY) / dt; // px/ms (+ down, - up)
+        lastY = y; lastT = now;
+
+        const maxH = Math.min(window.innerHeight * 0.78, window.innerHeight - 108);
+        if (dy < 0) {
+          sheet.style.transform = 'translateY(0)';
+          sheet.style.height = `${Math.min(maxH, startH - dy)}px`;
+        } else {
+          const halfH = window.innerHeight * 0.48;
+          if (sheet.classList.contains('expanded') && startH - dy > halfH) {
+            sheet.style.height = `${startH - dy}px`;
+            sheet.style.transform = 'translateY(0)';
+          } else {
+            const overflow = Math.max(0, dy - Math.max(0, startH - halfH));
+            sheet.style.height = sheet.classList.contains('expanded') ? `${halfH}px` : '';
+            sheet.style.transform = `translateY(${overflow}px)`;
+          }
+        }
+      };
+      const onEnd = () => {
+        if (!dragging) return;
+        dragging = false;
+        const dy = lastY - startY;
+        sheet.classList.remove('dragging');
+        sheet.style.transform = '';
+        sheet.style.height = '';
+
+        if (!moved) {
+          // Simple tap steps down: expanded -> half -> closed
+          if (sheet.classList.contains('expanded')) sheet.classList.remove('expanded');
+          else closeSheet();
+          return;
+        }
+        const wasExpanded = sheet.classList.contains('expanded');
+        if (dy < -60 || vy < -0.45) {
+          sheet.classList.add('expanded');
+          sheet.classList.remove('closed');
+        } else if (wasExpanded && (dy > 60 || vy > 0.4)) {
+          if (dy > window.innerHeight * 0.36 || vy > 1.1) closeSheet();
+          else sheet.classList.remove('expanded');
+        } else if (!wasExpanded && (dy > 70 || vy > 0.45)) {
+          closeSheet();
+        }
+      };
+
+      handle.addEventListener('touchstart', (e) => onStart(e.touches[0].clientY), { passive: true });
+      handle.addEventListener('touchmove', (e) => onMove(e.touches[0].clientY, e), { passive: false });
+      handle.addEventListener('touchend', onEnd);
+      handle.addEventListener('touchcancel', onEnd);
+
+      // Pointer fallback for desktop responsive mode / stylus
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') return;
+        handle.setPointerCapture(e.pointerId);
+        onStart(e.clientY);
+      });
+      handle.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') return;
+        onMove(e.clientY, e);
+      });
+      handle.addEventListener('pointerup', (e) => {
+        if (e.pointerType === 'touch') return;
+        onEnd();
+      });
+      document.getElementById('dClose').addEventListener('click', closeSheet);
+      reopen.addEventListener('click', openDossier);
+    })();
     document.getElementById('locBtn').addEventListener('click', () => {
       stopTour();
       if (!navigator.geolocation) return toast('Geolocation unavailable');
