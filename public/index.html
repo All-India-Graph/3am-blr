@@ -382,13 +382,35 @@
       .topbar, .dossier, .bottom-dock, .filter-pop, .lens-pill, .tour-bar, .reopen-btn, .attr, .toast {
         zoom: 1.2;
       }
-      .bottom-dock { max-width: calc((100vw / 1.2) - 388px); }
-      .dossier { width: 352px; }
+      .bottom-dock {
+        max-width: calc((100vw / 1.2) - 386px);
+        overflow: hidden;
+      }
+      .bottom-dock .hood-strip { min-width: 0; flex: 1; }
+      body.dossier-closed .bottom-dock { max-width: calc((100vw / 1.2) - 28px); }
+      .dossier {
+        width: 352px;
+        bottom: auto;
+        max-height: calc((100dvh / 1.2) - 82px);
+      }
+      .attr {
+        right: 382px;
+        bottom: 62px;
+      }
+      body.dossier-closed .attr {
+        right: 16px;
+        bottom: 16px;
+      }
     }
 
     @media (max-width: 1120px) {
-      .search-wrap, .live-meta, .attr { display: none; }
-      .bottom-dock { max-width: calc(100vw - 28px); }
+      .search-wrap, .live-meta { display: none; }
+    }
+    @media (max-width: 1120px) and (min-width: 761px) {
+      .bottom-dock { max-width: calc((100vw / 1.2) - 386px); }
+      body.dossier-closed .bottom-dock { max-width: calc((100vw / 1.2) - 28px); }
+      .filter-pop { max-width: calc((100vw / 1.2) - 386px); }
+      .attr { display: none; }
     }
     @media (max-width: 1320px) and (min-width: 761px) {
       .live-meta { display: none; }
@@ -1005,6 +1027,7 @@
       d.style.transform = '';
       d.style.height = '';
       d.classList.remove('closed', 'dragging');
+      document.body.classList.remove('dossier-closed');
       document.getElementById('reopenBtn').classList.remove('show');
     }
 
@@ -1369,6 +1392,7 @@
         // On mobile, start with the card dismissed so the 3D skyline owns the screen!
         if (window.innerWidth <= 760) {
           document.getElementById('dossier').classList.add('closed');
+          document.body.classList.add('dossier-closed');
           document.getElementById('reopenBtn').classList.add('show');
         }
       }
@@ -1419,6 +1443,7 @@
         sheet.style.height = '';
         sheet.classList.remove('expanded', 'dragging');
         sheet.classList.add('closed');
+        document.body.classList.add('dossier-closed');
         reopen.classList.add('show');
       };
       let startY = 0, startH = 0, lastY = 0, lastT = 0, vy = 0, dragging = false, moved = false;
